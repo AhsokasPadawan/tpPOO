@@ -1,17 +1,11 @@
 package gui.views;
 
+import controllers.CarreraPasoListener;
 import gui.components.PanelCarrilCarrera;
-import controllers.ControllerCaballo;
-import controllers.ControllerJugador;
 import controllers.ControllerCarrera;
-import dto.CaballoDTO;
-import dto.JugadorDTO;
-import models.MomentoCarrera;
-import models.ProgresoCarrera;
 
 import javax.swing.*;
 import java.awt.*;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -19,9 +13,6 @@ public class PanelAnimacionCarrera extends JPanel {
     private final JPanel contenedorCarriles;
     private final JButton botonOtraVez;
     private final java.util.function.Consumer<List<String>> alCompletarCarrera;
-    private Timer temporizador;
-    private ProgresoCarrera progresoCarrera;
-    private int indiceActual;
     private final Map<String, PanelCarrilCarrera> mapaCarriles = new java.util.LinkedHashMap<>();
 
     public PanelAnimacionCarrera(java.util.function.Consumer<List<String>> alCompletarCarrera, Runnable alIniciarOtraCarrera) {
@@ -53,39 +44,20 @@ public class PanelAnimacionCarrera extends JPanel {
         add(pieDePagina, BorderLayout.SOUTH);
     }
 
-    public void iniciarAnimacion(ProgresoCarrera progreso) {
-        this.progresoCarrera = progreso;
+    public void prepararEIniciarCarrera(List<models.Jugador> jugadores, String nombreCarrera, double distanciaMeta) {
         contenedorCarriles.removeAll();
         mapaCarriles.clear();
-
-        List<String> jugadores = new ArrayList<>();
-        if (!progreso.getMomentos().isEmpty()) {
-            jugadores.addAll(progreso.getMomentos().get(0).getProgresoPorJugador().keySet());
-        }
 
         if (jugadores.isEmpty()) {
             repaint();
             return;
         }
 
-
-        java.util.Map<String, CaballoDTO> mapaCaballos = new java.util.HashMap<>();
-        for (CaballoDTO caballo : ControllerCaballo.listarCaballosParaUI()) {
-            mapaCaballos.put(caballo.getId(), caballo);
-        }
-
-
         int[] index = {1};
-        jugadores.forEach(nombreJugador -> {
-            String caballoId = ControllerJugador.listarJugadoresParaUI().stream()
-                    .filter(jugador -> jugador.getNombre().equals(nombreJugador))
-                    .map(JugadorDTO::getCaballoId)
-                    .findFirst()
-                    .orElse(null);
-
-            CaballoDTO caballo = mapaCaballos.get(caballoId);
-            String nombreCaballo = (caballo != null) ? caballo.getNombre() : "Desconocido";
-            String emojiCaballo = (caballo != null) ? caballo.getEmoji() : "rayo";
+        jugadores.forEach(jugador -> {
+            String nombreJugador = jugador.getNombre();
+            String nombreCaballo = jugador.getCaballo() != null ? jugador.getCaballo().getNombre() : "Desconocido";
+            String emojiCaballo = jugador.getCaballo() != null ? jugador.getCaballo().getEmoji() : "rayo";
 
             PanelCarrilCarrera carril = new PanelCarrilCarrera(nombreJugador, nombreCaballo, emojiCaballo, index[0]++);
             mapaCarriles.put(nombreJugador, carril);
@@ -93,44 +65,29 @@ public class PanelAnimacionCarrera extends JPanel {
             contenedorCarriles.add(Box.createVerticalStrut(10));
         });
 
-        indiceActual = 0;
         botonOtraVez.setEnabled(false);
         revalidate();
         repaint();
 
-        if (temporizador != null && temporizador.isRunning()) {
-            temporizador.stop();
-        }
-
-
-        temporizador = new Timer(900, e -> avanzarAnimacion());
-        temporizador.start();
-    }
-
-    private void avanzarAnimacion() {
-        if (progresoCarrera == null || indiceActual >= progresoCarrera.getMomentos().size()) {
-            if (temporizador != null) {
-                temporizador.stop();
+        // Llamamos al Controller pasándole nuestra interfaz anónima para escuchar en tiempo real
+        ControllerCarrera.simularCarreraTiempoReal(jugadores, nombreCarrera, distanciaMeta, new CarreraPasoListener() {
+            @Override
+            public void onPasoCalculado(Map<String, Integer> progresoPorJugador) {
+                // Actualizamos los carriles ni bien llega la info nueva
+                progresoPorJugador.forEach((jugadorStr, porcentaje) -> {
+                    PanelCarrilCarrera carril = mapaCarriles.get(jugadorStr);
+                    if (carril != null) {
+                        carril.actualizarProgreso(porcentaje);
+                    }
+                });
             }
-            botonOtraVez.setEnabled(true);
-            return;
-        }
 
-        MomentoCarrera momento = progresoCarrera.getMomentos().get(indiceActual);
-        momento.getProgresoPorJugador().forEach((jugador, porcentaje) -> {
-            PanelCarrilCarrera carril = mapaCarriles.get(jugador);
-            if (carril != null) {
-                carril.actualizarProgreso(porcentaje);
+            @Override
+            public void onCarreraTerminada(List<String> ordenLlegada) {
+                ControllerCarrera.asignarPuntaje(ordenLlegada);
+                botonOtraVez.setEnabled(true);
+                alCompletarCarrera.accept(ordenLlegada);
             }
         });
-
-        if (indiceActual == progresoCarrera.getMomentos().size() - 1) {
-            List<String> orden = progresoCarrera.getOrdenLlegada();
-            ControllerCarrera.asignarPuntaje(orden);
-
-            botonOtraVez.setEnabled(true);
-            alCompletarCarrera.accept(orden);
-        }
-        indiceActual++;
     }
 }

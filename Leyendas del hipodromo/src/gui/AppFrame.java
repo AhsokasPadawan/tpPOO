@@ -13,7 +13,6 @@ import gui.views.PanelPartidas;
 
 import controllers.ControllerCarrera;
 import controllers.ControllerJugador;
-import models.ProgresoCarrera;
 import models.Jugador;
 
 import javax.swing.*;
@@ -129,10 +128,7 @@ public class AppFrame extends JFrame implements PanelNavegacion.ListenerNavegaci
             return;
         }
 
-
-        ProgresoCarrera progreso = ControllerCarrera.simularCarrera(jugadoresParticipantes, nombreCarrera, distanciaMeta);
-
-        panelAnimacionCarrera.iniciarAnimacion(progreso);
+        panelAnimacionCarrera.prepararEIniciarCarrera(jugadoresParticipantes, nombreCarrera, distanciaMeta);
         mostrarPanel(ANIMACION_CARRERA);
     }
 

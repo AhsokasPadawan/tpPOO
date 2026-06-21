@@ -3,8 +3,6 @@ package controllers;
 import dao.JugadorRepository;
 import models.Caballo;
 import models.Jugador;
-import models.MomentoCarrera;
-import models.ProgresoCarrera;
 
 import dao.PartidaRepository;
 import models.Partida;
@@ -14,12 +12,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
-
 public class ControllerCarrera {
 
     private static final JugadorRepository jugadorRepo = JugadorRepository.getInstance();
-
 
     public static void asignarPuntaje(List<String> ordenLlegada) {
         List<Jugador> jugadores = jugadorRepo.listarJugadores();
@@ -45,94 +40,95 @@ public class ControllerCarrera {
     }
 
 
-    public static ProgresoCarrera simularCarrera(List<Jugador> jugadores, String nombreCarrera, double distanciaMeta) {
+    public static void simularCarreraTiempoReal(List<Jugador> jugadores, String nombreCarrera, double distanciaMeta, CarreraPasoListener listener) {
         if (distanciaMeta <= 0) {
             throw new IllegalArgumentException("La distancia de la carrera debe ser mayor a 0 metros.");
         }
 
+        // Ejecutamos la simulación en un hilo nuevo para NO bloquear la interfaz gráfica
+        new Thread(() -> {
+            List<Jugador> jugadoresSim = new ArrayList<>();
+            for (Jugador j : jugadores) {
+                jugadoresSim.add(new Jugador(j.getNombre(), j.getCaballo().crearCopia()));
+            }
 
-
-        List<Jugador> jugadoresSim = new ArrayList<>();
-        for (Jugador j : jugadores) {
-            jugadoresSim.add(new Jugador(j.getNombre(), j.getCaballo().crearCopia()));
-        }
-
-        List<MomentoCarrera> momentos = new ArrayList<>();
-        List<String> ordenLlegada = new ArrayList<>();
-
-
-        for (Jugador jugador : jugadoresSim) {
-            jugador.getCaballo().prepararParaCarrera();
-        }
-
-
-        while (ordenLlegada.size() < jugadoresSim.size()) {
-            Map<String, Integer> progresoTurno = new LinkedHashMap<>();
-            List<Jugador> recienLlegados = new ArrayList<>();
+            List<String> ordenLlegada = new ArrayList<>();
 
             for (Jugador jugador : jugadoresSim) {
-                Caballo caballo = jugador.getCaballo();
+                jugador.getCaballo().prepararParaCarrera();
+            }
 
+            while (ordenLlegada.size() < jugadoresSim.size()) {
+                Map<String, Integer> progresoTurno = new LinkedHashMap<>();
+                List<Jugador> recienLlegados = new ArrayList<>();
 
-                if (caballo.getDistanciaRecorrida() < distanciaMeta) {
-                    caballo.avanzar();
-                    if (caballo.getDistanciaRecorrida() >= distanciaMeta) {
-                        recienLlegados.add(jugador);
+                for (Jugador jugador : jugadoresSim) {
+                    Caballo caballo = jugador.getCaballo();
+
+                    if (caballo.getDistanciaRecorrida() < distanciaMeta) {
+                        caballo.avanzar();
+                        if (caballo.getDistanciaRecorrida() >= distanciaMeta) {
+                            recienLlegados.add(jugador);
+                        }
+                    }
+
+                    double distancia = caballo.getDistanciaRecorrida();
+                    int porcentaje = (int) Math.min(100, (distancia / distanciaMeta) * 100);
+                    progresoTurno.put(jugador.getNombre(), porcentaje);
+                }
+
+                if (!recienLlegados.isEmpty()) {
+                    recienLlegados.sort((j1, j2) -> Double.compare(
+                            j2.getCaballo().getDistanciaRecorrida(),
+                            j1.getCaballo().getDistanciaRecorrida()
+                    ));
+                    for (Jugador j : recienLlegados) {
+                        ordenLlegada.add(j.getNombre());
                     }
                 }
 
+                // Usamos SwingUtilities para asegurarnos de que la vista se modifique en el hilo correcto
+                javax.swing.SwingUtilities.invokeLater(() -> listener.onPasoCalculado(progresoTurno));
 
-                double distancia = caballo.getDistanciaRecorrida();
-                int porcentaje = (int) Math.min(100, (distancia / distanciaMeta) * 100);
-                progresoTurno.put(jugador.getNombre(), porcentaje);
-            }
-
-
-            if (!recienLlegados.isEmpty()) {
-                recienLlegados.sort((j1, j2) -> Double.compare(
-                        j2.getCaballo().getDistanciaRecorrida(),
-                        j1.getCaballo().getDistanciaRecorrida()
-                ));
-                for (Jugador j : recienLlegados) {
-                    ordenLlegada.add(j.getNombre());
+                // Agregamos una pausa para darle fluidez visual al avance (podes bajar este número para que sea más rápido)
+                try {
+                    Thread.sleep(800);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
             }
 
+            // Una vez que termina la carrera, armamos y guardamos la partida en la DB
+            Partida partida = new Partida(nombreCarrera, distanciaMeta, java.time.LocalDateTime.now());
+            for (int i = 0; i < ordenLlegada.size(); i++) {
+                String nombreJugador = ordenLlegada.get(i);
 
-            momentos.add(new MomentoCarrera(progresoTurno));
-        }
+                Jugador jugadorOriginal = jugadores.stream()
+                        .filter(j -> j.getNombre().equals(nombreJugador))
+                        .findFirst()
+                        .orElse(null);
 
+                String nombreCaballo = "Desconocido";
+                String emojiCaballo = "rayo";
+                if (jugadorOriginal != null && jugadorOriginal.getCaballo() != null) {
+                    nombreCaballo = jugadorOriginal.getCaballo().getNombre();
+                    emojiCaballo = jugadorOriginal.getCaballo().getEmoji();
+                }
 
-        Partida partida = new Partida(nombreCarrera, distanciaMeta, java.time.LocalDateTime.now());
-        for (int i = 0; i < ordenLlegada.size(); i++) {
-            String nombreJugador = ordenLlegada.get(i);
-
-
-            Jugador jugadorOriginal = jugadores.stream()
-                    .filter(j -> j.getNombre().equals(nombreJugador))
-                    .findFirst()
-                    .orElse(null);
-
-            String nombreCaballo = "Desconocido";
-            String emojiCaballo = "rayo";
-            if (jugadorOriginal != null && jugadorOriginal.getCaballo() != null) {
-                nombreCaballo = jugadorOriginal.getCaballo().getNombre();
-                emojiCaballo = jugadorOriginal.getCaballo().getEmoji();
+                int puntos = (i == 0) ? 100 : (i == 1) ? 50 : 10;
+                ResultadoPartida resultado = new ResultadoPartida(i + 1, nombreJugador, nombreCaballo, emojiCaballo, puntos);
+                partida.agregarResultado(resultado);
             }
 
-            int puntos = (i == 0) ? 100 : (i == 1) ? 50 : 10;
+            try {
+                PartidaRepository.getInstance().guardar(partida);
+            } catch (Exception e) {
+                System.err.println("Error al guardar la partida en el historial: " + e.getMessage());
+            }
 
-            ResultadoPartida resultado = new ResultadoPartida(i + 1, nombreJugador, nombreCaballo, emojiCaballo, puntos);
-            partida.agregarResultado(resultado);
-        }
-
-        try {
-            PartidaRepository.getInstance().guardar(partida);
-        } catch (Exception e) {
-            System.err.println("Error al guardar la partida en el historial: " + e.getMessage());
-        }
-
-        return new ProgresoCarrera(momentos, ordenLlegada);
+            // Avisamos a la interfaz que todo terminó
+            javax.swing.SwingUtilities.invokeLater(() -> listener.onCarreraTerminada(ordenLlegada));
+        }).start();
     }
 
 
